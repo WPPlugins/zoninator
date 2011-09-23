@@ -38,7 +38,7 @@ var zoninator = {}
 		// TODO: This is really simplistic validation; beef it up a bit.
 		$('#zone-info').submit(function(e) {
 			var $form = $(this);
-			var $name = $form.find('input[name=name]');
+			var $name = $form.find('input[name="name"]');
 			if( !$name.val().trim() ) {
 				$name.closest( '.zone-field' ).addClass('error'); 
 				return false;
@@ -174,7 +174,9 @@ var zoninator = {}
 		
 		zoninator.getPost(postId).fadeOut('slow', function() {
 			$(this).remove();
-			zoninator.updatePostOrder(true);
+			if ( zoninator.getZonePostIds().length )
+				zoninator.updatePostOrder(true);
+			zoninator.$zonePostsWrap.trigger('loading.end');
 		});
 	}
 
@@ -414,7 +416,8 @@ var zoninator = {}
 				active.makeTabVisible();
 
 			// Prevent space from building up next to the last tab if there's more to show
-			if( tabs.last().isTabVisible() ) {
+			var $lastTab = tabs.last();
+			if( $lastTab.length && $lastTab.isTabVisible() ) {
 				margin = fixed.width() - tabsWidth;
 				margin = margin > 0 ? 0 : margin;
 				css[marginFluid] = margin + 'px';

@@ -3,7 +3,7 @@
 Plugin Name: Zone Manager (Zoninator)
 Description: Curation made easy! Create "zones" then add and order your content!
 Author: Mohammad Jangda
-Version: 0.1
+Version: 0.2
 Author URI: http://digitalize.ca
 
 Copyright 2010-2011 Mohammad Jangda / Bangor Daily News
@@ -30,10 +30,9 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
 if( ! class_exists( 'Zoninator' ) ) :
 
-define( 'ZONINATOR_VERSION', '0.1' );
+define( 'ZONINATOR_VERSION', '0.2' );
 define( 'ZONINATOR_PATH', dirname( __FILE__ ) );
-define( 'ZONINATOR_URL', plugins_url( plugin_basename( dirname( __FILE__ ) ) . '/' ) );
-define( 'ZONINATOR_SEARCH_POSTS_PER_PAGE', 10 );
+define( 'ZONINATOR_URL', trailingslashit( plugins_url( '', __FILE__ ) ) );
 
 require_once( ZONINATOR_PATH . '/functions.php' );
 require_once( ZONINATOR_PATH . '/widget.zone-posts.php');
@@ -54,6 +53,7 @@ class Zoninator
 		// Add additional properties here!
 	);
 	var $zone_messages = null;
+	var $posts_per_page = 10;
 	
 	function __construct() {
 		add_action( 'init', array( $this, 'init' ) );
@@ -69,7 +69,7 @@ class Zoninator
 			'error-zone-lock-max' => __( 'Sorry, you have reached the maximum idle limit and will now be redirected to the Dashboard.', 'zoninator' ),
 		);
 		
-		$this->post_types = array( 'post' );
+		$this->default_post_types = array( 'post' );
 		
 		$this->zone_lock_period = apply_filters( 'zoninator_zone_lock_period', $this->zone_lock_period );
 		$this->zone_max_lock_period = apply_filters( 'zoninator_zone_max_lock_period', $this->zone_max_lock_period );
@@ -80,13 +80,13 @@ class Zoninator
 		do_action( 'zoninator_pre_init' );
 		
 		// Default post type support
-		foreach( $this->post_types as $post_type )
+		foreach( $this->default_post_types as $post_type )
 			add_post_type_support( $post_type, $this->zone_taxonomy );
 		
 		// Register taxonomy
 		if( ! taxonomy_exists( $this->zone_taxonomy ) ) {
 			register_taxonomy( $this->zone_taxonomy, $this->get_supported_post_types(), array(
-				'label' => 'Zones',
+				'label' => __( 'Zones', 'zoninator' ),
 				'hierarchical' => false,
 				'query_var' => false,
 				'rewrite' => false,
@@ -126,14 +126,13 @@ class Zoninator
 
 	function admin_page_init() {
 		// Set up page
-		add_submenu_page( 'index.php', __( 'Zoninator', 'zoninator' ), __( 'Zones', 'zoninator' ), $this->_get_manage_zones_cap(), $this->key, array( $this, 'admin_page' ) );
+		add_menu_page( __( 'Zoninator', 'zoninator' ), __( 'Zones', 'zoninator' ), $this->_get_manage_zones_cap(), $this->key, array( $this, 'admin_page' ), '', 11 );
 	}
 
 	function admin_enqueue_scripts() {
 		if( $this->is_zoninator_page() ) {
 			wp_enqueue_script( 'zoninator-jquery-ui', ZONINATOR_URL . 'js/jquery-ui/jquery-ui-zoninator.min.js', array( 'jquery' ), ZONINATOR_VERSION, true );
 			wp_enqueue_script( 'zoninator-js', ZONINATOR_URL . 'js/zoninator.js', array( 'jquery', 'zoninator-jquery-ui' ), ZONINATOR_VERSION, true );
-			//wp_enqueue_script( 'zoninator-aceditable', ZONINATOR_URL . 'js/jquery.aceditable.dev.js', array( 'jquery', 'zoninator-js' ), ZONINATOR_VERSION, true );
 			
 			$options = array(
 				'baseUrl' => $this->_get_zone_page_url(),
@@ -185,14 +184,17 @@ class Zoninator
 						
 					} else {
 						$result = $this->insert_zone( $slug, $name, $details );
-						$zone_id = $result['term_id'];
 					}
 					
 					if( is_wp_error( $result ) ) {
-						// TODO: handle error
+						wp_redirect( add_query_arg( 'message', 'error-general' ) );
+						exit;
 					} else {
+						if( ! $zone_id && isset( $result['term_id'] ) )
+							$zone_id = $result['term_id'];
+						
 						// Redirect with success message
-						$message = $this->_get_message( sprintf( '%s-success', $action ), true );
+						$message = sprintf( '%s-success', $action );
 						wp_redirect( $this->_get_zone_page_url( array( 'action' => 'edit', 'zone_id' => $zone_id, 'message' => $message ) ) );
 						exit;
 					}
@@ -211,7 +213,7 @@ class Zoninator
 					if( is_wp_error( $result ) ) {
 						$redirect_args = array( 'error' => $result->get_error_messages() );
 					} else {
-						$redirect_args = array( 'message' => $this->_get_message( 'delete-success', true ) );
+						$redirect_args = array( 'message' => 'delete-success' );
 					}
 					
 					wp_redirect( $this->_get_zone_page_url( $redirect_args ) );
@@ -238,7 +240,7 @@ class Zoninator
 		$active_zone_id = $this->_get_request_var( 'zone_id', $default_active_zone, 'absint' );
 		$active_zone = ! empty( $active_zone_id ) ? $this->get_zone( $active_zone_id ) : array();
 		
-		$message = $this->_get_get_var( 'message', '', 'urldecode' );
+		$message = $this->_get_message( $this->_get_get_var( 'message', '', 'urldecode' ) );
 		$error = $this->_get_get_var( 'error', '', 'urldecode' );
 		
 		?>
@@ -615,7 +617,9 @@ class Zoninator
 		if( ! empty( $q ) ) {
 			
 			$post_types = $this->get_supported_post_types();
-			$limit = $this->_get_request_var( 'limit', ZONINATOR_SEARCH_POSTS_PER_PAGE );
+			$limit = $this->_get_request_var( 'limit', $this->posts_per_page );
+			if( $limit <= 0 )
+				$limit = $this->posts_per_page; 
 			$exclude = (array) $this->_get_request_var( 'exclude', array(), 'absint' );
 			
 			$args = array(
@@ -630,14 +634,13 @@ class Zoninator
 				'suppress_filters' => true,
 			);
 			
-			$query = new WP_Query;
-			$posts = $query->query( $args );
+			$query = new WP_Query( $args );
 			$stripped_posts = array();
 			
-			if ( ! $query->post_count )
+			if ( ! $query->have_posts() )
 				exit;
 			
-			foreach( $posts as $post ) {
+			foreach( $query->posts as $post ) {
 				$stripped_posts[] = array(
 					'title' => ! empty( $post->post_title ) ? $post->post_title : __( '(no title)', 'zoninator' ),
 					'post_id' => $post->ID,
@@ -698,7 +701,7 @@ class Zoninator
 		);
 		
 		// Filterize to allow other inputs
-		$args = apply_filters( 'insert_zone', $args );
+		$args = apply_filters( 'zoninator_insert_zone', $args );
 		
 		return wp_insert_term( $name, $this->zone_taxonomy, $args );
 	}
@@ -725,7 +728,7 @@ class Zoninator
 			);
 			
 			// Filterize to allow other inputs
-			$args = apply_filters( 'update_zone', $args, $zone_id, $zone );
+			$args = apply_filters( 'zoninator_update_zone', $args, $zone_id, $zone );
 			
 			return wp_update_term( $zone_id, $this->zone_taxonomy, $args );	
 		}
@@ -809,6 +812,7 @@ class Zoninator
 			'order' => 'ASC',
 			'posts_per_page' => -1,
 			'showposts' => -1,
+			'post_type' => $this->get_supported_post_types(),
 		);
 		$args = wp_parse_args( $args, $defaults );
 		
@@ -1143,25 +1147,6 @@ class Zoninator
 	
 	function _empty_zone_posts_cache( $meta_key ) {
 		return; // TODO: implement
-		
-		$this->cache_delete_group( $meta_key );
-	}
-	
-	function delete_cache_group( $group = 'default' ) {
-		return; // TODO: implement
-		
-		global $wp_object_cache;
-		
-		if( empty( $group ) )
-			$group = 'default';
-
-		if( isset( $wp_object_cache->cache[$group] ) ) {
-			unset( $wp_object_cache->cache[$group] );
-			$this->non_existent_objects[$group] = true;
-			return true;
-		}
-		
-		return false;
 	}
 	
 	function _get_message( $message_id, $encode = false ) {
@@ -1246,25 +1231,5 @@ class Zoninator
 
 global $zoninator;
 $zoninator = new Zoninator;
-
-function zoninator_debug() {
-	global $zoninator;
-	
-	echo '<h1>Debug</h1>';
-	
-	z_zoninator_debug( 'All zones:', z_get_zones() );
-	z_zoninator_debug( 'Zone Posts:', z_get_posts_in_zone( 'featured' ) );
-	
-}
-
-function z_zoninator_debug( $name, $debug = '' ) {
-	if( WP_DEBUG ) {
-		echo '<p>'. $name .'</p>';
-		echo '<pre>';
-		var_dump( $debug );
-		echo '</pre>';
-		echo '<hr/>';
-	}
-}
 
 endif;
