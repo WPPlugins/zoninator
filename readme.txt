@@ -2,8 +2,8 @@
 Contributors: batmoo, automattic, wpcomvip, pkevan, matthumphreys, potatomaster, jblz, nickdaugherty, betzster
 Tags: zones, post order, post list, posts, order, zonination, content curation, curation, content management
 Requires at least: 3.5
-Tested up to: 4.4
-Stable tag: 0.7
+Tested up to: 5.0
+Stable tag: 0.8
 License: GPLv2
 
 Curation made easy! Create "zones" then add and order your content!
@@ -54,6 +54,11 @@ Filter the following and change according to your needs:
 1. Create and manage your zones and content through a fairly intuitive and familiar interface
 
 == Changelog ==
+
+= 0.8 =
+
+* Added a REST API for retrieving and managing zones
+* Support for special characters in zone names and descriptions
 
 = 0.7 =
 
