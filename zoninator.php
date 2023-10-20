@@ -3,7 +3,7 @@
 Plugin Name: Zone Manager (Zoninator)
 Description: Curation made easy! Create "zones" then add and order your content!
 Author: Mohammad Jangda, Automattic
-Version: 0.8
+Version: 0.9
 Author URI: http://vip.wordpress.com
 Text Domain: zoninator
 Domain Path: /language/
@@ -32,7 +32,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
 if( ! class_exists( 'Zoninator' ) ) :
 
-define( 'ZONINATOR_VERSION', '0.8' );
+define( 'ZONINATOR_VERSION', '0.9' );
 define( 'ZONINATOR_PATH', dirname( __FILE__ ) );
 define( 'ZONINATOR_URL', trailingslashit( plugins_url( '', __FILE__ ) ) );
 
@@ -60,6 +60,10 @@ class Zoninator
 	 * @var Zoninator_Api
 	 */
 	public $rest_api = null;
+	/**
+	 * @var array|string[] Default post types that support zones.
+	 */
+	public $default_post_types = array( 'post' );
 
 	function __construct() {
 		add_action( 'init', array( $this, 'init' ), 99 ); // init later after other post types have been registered
@@ -75,8 +79,6 @@ class Zoninator
 		add_action( 'split_shared_term', array( $this, 'split_shared_term' ), 10, 4 );
 
 		$this->maybe_add_rest_api();
-
-		$this->default_post_types = array( 'post' );
 	}
 
 	public function maybe_add_rest_api() {
@@ -906,6 +908,40 @@ class Zoninator
 		return $this->post_types;
 	}
 
+	/**
+	 * Registers a post type to be available for zones
+	 *
+	 * @param string|array $post_types A post type string or array of post type strings to register.
+	 * @return bool True if any post types were added, false if not.
+	 */
+	function register_zone_post_type( $post_types = '' ) {
+
+		$did_register_post_types = false;
+
+		if ( ! is_array( $post_types ) ) {
+			$post_types = array( $post_types );
+		}
+
+		foreach ( $post_types as $post_type ) {
+
+			if ( ! post_type_exists( $post_type ) ) {
+				continue;
+			}
+
+			add_post_type_support( $post_type, $this->zone_taxonomy );
+			register_taxonomy_for_object_type( $this->zone_taxonomy, $post_type );
+
+			// Clear Zoninator supported post types cache
+			unset( $this->post_types );
+
+			$did_register_post_types = true;
+
+		}
+
+		return $did_register_post_types;
+
+	}
+
 	function insert_zone( $slug, $name = '', $details = array() ) {
 
 		// slug cannot be empty
@@ -1394,7 +1430,10 @@ class Zoninator
 
 	private function filter_zone_feed_fields( $results ) {
 		$filtered_results = array();
-		$whitelisted_fields = array( 'ID', 'post_date', 'post_title', 'post_content', 'post_excerpt', 'post_status', 'guid' );
+		$whitelisted_fields = apply_filters(
+			'zoninator_zone_feed_fields',
+			array( 'ID', 'post_date', 'post_title', 'post_content', 'post_excerpt', 'post_status', 'guid' )
+		);
 
 		$filtered_results = array();
 		$i = 0;
